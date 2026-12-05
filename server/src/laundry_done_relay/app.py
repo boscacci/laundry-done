@@ -10,6 +10,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Query, Request
@@ -84,7 +85,10 @@ def create_app(
         return {"ok": True}
 
     @app.get("/monitor", response_class=HTMLResponse)
-    def monitor() -> HTMLResponse:
+    def monitor(request: Request):
+        private_url = os.environ.get("CONTROL_DASHBOARD_URL", "")
+        if alert_backend == "voice" and private_url and request.headers.get("host") != urlsplit(private_url).netloc:
+            return RedirectResponse(private_url, headers={"Cache-Control": "no-store"})
         return HTMLResponse(_monitor_html(), headers={"Cache-Control": "no-store"})
 
     @app.head("/", include_in_schema=False)
@@ -162,6 +166,10 @@ def create_app(
         x_laundry_admin_secret: str = Header(default=""),
         idempotency_key: str = Header(default=""),
     ):
+        if alert_backend == "voice" and not hmac.compare_digest(device_secret, x_laundry_admin_secret):
+            peer = request.client.host if request.client else ""
+            if peer != os.environ.get("CONTROL_PROXY_IP") or not request.headers.get("tailscale-user-login"):
+                raise HTTPException(status_code=401, detail="Private control access required")
         require_admin(request, x_laundry_admin_secret)
         origin = request.headers.get("origin")
         expected_origins = {

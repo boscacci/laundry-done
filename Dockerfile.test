@@ -28,6 +28,8 @@ COPY --chown=tester:tester tests ./tests
 COPY --chown=tester:tester scripts ./scripts
 COPY --chown=tester:tester services/phone_alerts ./services/phone_alerts
 COPY --chown=tester:tester infra/phone-alerts/outbound-flow.json.tftpl ./infra/phone-alerts/outbound-flow.json.tftpl
+COPY --chown=tester:tester infra/phone-alerts/runtime.tf ./infra/phone-alerts/runtime.tf
+COPY --chown=tester:tester infra/phone-alerts-prod/main.tf infra/phone-alerts-prod/runtime.tf ./infra/phone-alerts-prod/
 
 USER tester
 

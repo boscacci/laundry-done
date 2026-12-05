@@ -281,3 +281,50 @@ def test_accepted_reminder_keeps_four_hour_snooze_and_can_be_canceled(tmp_path):
         cancel=lambda j: canceled.append(j["id"]),
     )
     assert canceled == [job["id"]]
+
+
+def test_voice_controls_require_private_control_proxy_or_device_secret(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "relay.db"
+    app = create_app(
+        database_path=path,
+        device_secret="admin-test",
+        alert_backend="voice",
+        monitor_tailscale_ips={"172.18.0.2"},
+    )
+    from starlette.requests import Request
+    from fastapi import HTTPException
+
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "172.18.0.2,172.18.0.1")
+    monkeypatch.setenv("CONTROL_PROXY_IP", "172.18.0.1")
+    endpoint = next(r.endpoint for r in app.routes if r.path == "/api/v1/control")
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "path": "/api/v1/control",
+        "scheme": "https",
+        "server": ("laundry", 443),
+        "client": ("172.18.0.2", 1234),
+        "headers": [],
+    }
+    import asyncio
+
+    with pytest.raises(HTTPException) as denied:
+        asyncio.run(endpoint(Request(scope), "", "test"))
+    assert denied.value.status_code == 401
+
+
+def test_production_dashboard_redirects_to_private_phone_controls(
+    tmp_path, monkeypatch
+):
+    url = "https://host.example:18448/monitor"
+    monkeypatch.setenv("CONTROL_DASHBOARD_URL", url)
+    app = create_app(
+        database_path=tmp_path / "events.db",
+        device_secret="secret",
+        alert_backend="voice",
+    )
+    with TestClient(app, follow_redirects=False) as client:
+        assert client.get("/monitor").headers["location"] == url
+        assert client.get(url).status_code == 200

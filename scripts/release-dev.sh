@@ -10,7 +10,14 @@ free_kb="$(df --output=avail . | tail -1 | tr -d ' ')"
 ((free_kb >= 30*1024*1024)) || { echo 'At least 30 GiB free required' >&2; exit 1; }
 # Dedicated builder makes cleanup safe on the shared Docker host.
 builder="laundry-release-${commit:0:12}"
-cleanup() { docker buildx rm "$builder" >/dev/null 2>&1 || true; }
+# A private in-memory config holds this release's short-lived ECR login.
+auth_dir="$(mktemp -d /dev/shm/laundry-ecr.XXXXXX)"
+export BUILDX_CONFIG="${BUILDX_CONFIG:-${DOCKER_CONFIG:-$HOME/.docker}/buildx}"
+export DOCKER_CONFIG="$auth_dir"
+cleanup() {
+  docker buildx rm "$builder" >/dev/null 2>&1 || true
+  conda run --no-capture-output -n "${LAUNDRY_CONDA_ENV:-dell}" python -c 'import os,shutil; from pathlib import Path; p=Path(os.environ["DOCKER_CONFIG"]); assert p.parent==Path("/dev/shm") and p.name.startswith("laundry-ecr."); shutil.rmtree(p)'
+}
 trap cleanup EXIT
 scripts/validate.sh
 [[ "$(git rev-parse HEAD)" == "$commit" && -z "$(git status --porcelain)" ]] || { echo "Source changed during validation" >&2; exit 1; }
@@ -40,4 +47,5 @@ set +a
 SMOKE_URL=http://127.0.0.1:18088 SMOKE_ADMIN_SECRET="$DEVICE_SECRET" node tests/browser/smoke.cjs
 unset DEVICE_SECRET
 printf '{"commit":"%s","image":"%s","environment":"dev","smoke":"passed"}\n' "$commit" "$RELAY_IMAGE" > "outputs/releases/$commit.json"
+conda run --no-capture-output -n "${LAUNDRY_CONDA_ENV:-dell}" python scripts/phone-artifacts.py seal
 df -h .

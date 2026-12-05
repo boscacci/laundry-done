@@ -9,7 +9,9 @@ services:
     environment:
       ALERT_BACKEND: voice
       AUDIO_DIRECTORY: /audio
-      TRUSTED_PROXY_IPS: ${LAUNDRY_TRUSTED_PROXY_IPS:?Set exact Caddy proxy IP}
+      TRUSTED_PROXY_IPS: ${LAUNDRY_TRUSTED_PROXY_IPS:?Set exact proxy peers}
+      CONTROL_DASHBOARD_URL: ${LAUNDRY_CONTROL_URL:?Set private dashboard URL}
+      CONTROL_PROXY_IP: ${LAUNDRY_CONTROL_PROXY_IP:?Set exact private Serve peer}
     volumes:
       - ./outputs/audio/v1:/audio:ro
   voice-worker:
@@ -24,7 +26,7 @@ services:
       AWS_CONFIG_FILE: /credentials/config
     volumes:
       - ./data/relay:/data
-      - ./data/phone-identity/worker:/credentials:ro
+      - ./data/phone-identity-prod/worker:/credentials:ro
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     read_only: true

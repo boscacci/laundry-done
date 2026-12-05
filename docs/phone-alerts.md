@@ -75,23 +75,37 @@ there are no outage emails or operational calls.
 
 ## Production and rollback
 
-The current implementation is a dev pilot, not a production-ready cutover.
-Production cloud isolation, cloud/flow artifact promotion, physical load
-acceptance, and failure-alarm injection remain tracked in PLAN.md. Do not use the
-promotion scaffold until those prerequisites are complete.
+The dev and production dispatchers have independent state, IAM roles, worker
+certificates, job tables, API stages, flows, audio buckets and recipient secrets.
+Both use the registered caller ID on the shared Connect instance. Keep the
+shared number and its inbound flow in the original state.
 
-Production is a separate release decision. Preserve the existing stack until
-phone acceptance. Cut an annotated version tag on the default-branch dev-tested
-commit. A durable human approval record identifies tag, exact image digest,
-production target, approver/time, manual dev smoke result, and approval URL.
-Run `scripts/promote.sh TAG APPROVAL_RECORD` with the exact approved digest;
-there is no rebuild. Rollback uses a prior approved tag/digest and the same gate.
+Deploy the cloud changes with `scripts/deploy-phone-dev.sh`, then run
+`scripts/release-dev.sh` on the same clean commit. After the browser smoke test,
+the release records the deployed Lambda archive, flow template hash and exact S3
+object versions for all twelve recordings in a versioned manifest. The CloudWatch
+dashboard and failed-call alarm use the environment-specific dispatcher name.
+Run `scripts/test-phone-alarm.py` under the project's Conda environment to inject
+a labeled dev log and verify alarm entry and recovery.
 
-Before first non-root rollout, back up SQLite with its backup API and migrate
-only the exact relay/worker data files' ownership to UID 10001. Discover the Caddy
-peer and set LAUNDRY_TRUSTED_PROXY_IPS; never copy an entire private network into
-the trust list. Restrict LAN administrative access while preserving signed ESP32
-telemetry. Device OTA is between loads, with installed-image hash confirmation.
+Select the dev-tested default-branch commit with a published annotated release
+tag. Record one human approval after manual dev smoke with the tag, image,
+cloud_sha256 from the phone manifest reference, production environment, approver,
+time, manual_dev_smoke_passed and approval_url. Run `scripts/promote.sh TAG RECORD`.
+It verifies both artifact identities, stores the approval in the versioned release
+bucket, checks the registry scan, and deploys the sealed dispatcher and recordings.
+The script backs up relay SQLite before migration. The existing Arduino continues
+using its signed LAN telemetry endpoint. Firmware installation is independent.
+
+Use the private HTTPS listener on port 18448 for production phone controls.
+The original dashboard URL redirects to this private listener. The relay uses Gotify
+only on the legacy release; the voice worker on the approved release delivers
+calls. The production dashboard and cloud alarms surface delivery failures.
+
+Rollback an approved phone release with its exact previously tested tag, cloud
+manifest, and image through the same approval gate. Existing jobs retain their
+original identity. Keep the first-cutover database backup and previous relay image
+until the installation has completed physical acceptance.
 
 Historical done_sent events retain unverified delivery status and are not replayed.
 Retire Gotify only after real phone and load acceptance, preserving its data and
