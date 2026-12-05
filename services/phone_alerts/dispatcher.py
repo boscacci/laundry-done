@@ -6,6 +6,8 @@ import re
 import time
 
 TERMINAL = {"completed", "failed", "canceled", "expired", "simulated"}
+SNOOZES = {"snooze_15m": 900, "snooze_1h": 3600, "snooze_4h": 14400}
+MISSED_CALL_DELAYS = (900, 3600, 14400)
 
 
 class MemoryStore:
@@ -87,6 +89,7 @@ class Dispatcher:
             "message_key": message,
             "created_at": now,
             "expires_at": min(int(expires_at or now + 900), now + 900),
+            "reminder_until": now + 86400,
             "status": "queued",
             "attempt": 0,
             "next_at": now,
@@ -110,9 +113,15 @@ class Dispatcher:
             return self.save(row, status="expired")
         if not self.enabled:
             return row
+        if (
+            row["status"] == "unknown"
+            and (row.get("disconnect_deadline") or now + 1) <= now
+        ):
+            # Allow a delayed keypad callback to arrive after the disconnect event.
+            return self.outcome(row["id"], row["contact_id"], "no_answer")
         if row["status"] == "queued" and row["next_at"] <= now:
             attempt = row["attempt"] + 1
-            if attempt > 2:
+            if "reminder_until" not in row and attempt > 2:
                 return self.save(row, status="failed")
             self.store.reserve(
                 row["project"],
@@ -124,7 +133,12 @@ class Dispatcher:
         if row["status"] == "submitting":
             # Re-entering after timeout/crash calls Connect with the same token.
             contact = self.dial(row, row["attempt"])
-            row = self.save(row, status="accepted", contact_id=contact)
+            row = self.save(
+                row,
+                status="accepted",
+                contact_id=contact,
+                expires_at=row.get("reminder_until", row["expires_at"]),
+            )
         return row
 
     def outcome(self, key, contact, status):
@@ -135,12 +149,29 @@ class Dispatcher:
             return
         if row.get("resolved_contact_id") == contact:
             return row
-        if status == "no_answer" or status == "retryable_failure":
+        now = int(self.clock())
+        if status == "disconnected":
+            if "reminder_until" not in row or row.get("disconnect_deadline"):
+                return row
+            return self.save(row, status="unknown", disconnect_deadline=now + 120)
+        if status in SNOOZES or status in {"no_answer", "retryable_failure"}:
+            misses = int(row.get("misses", 0)) + 1
+            if status in SNOOZES:
+                delay, misses = SNOOZES[status], 0
+            elif "reminder_until" not in row or row["message_key"] == "test":
+                if misses >= 2 or ("reminder_until" not in row and row["attempt"] >= 2):
+                    return self.save(row, status="failed", resolved_contact_id=contact)
+                delay = 120
+            else:
+                delay = MISSED_CALL_DELAYS[min(misses, len(MISSED_CALL_DELAYS)) - 1]
+            next_at = now + delay
             return self.save(
                 row,
-                status="queued" if row["attempt"] < 2 else "failed",
-                next_at=int(self.clock()) + 120,
+                status="queued" if next_at < row["expires_at"] else "expired",
+                next_at=next_at,
+                misses=misses,
                 resolved_contact_id=contact,
+                disconnect_deadline=None,
             )
         if status not in {"completed", "failed", "unknown", "ringing"}:
             raise ValueError("invalid outcome")

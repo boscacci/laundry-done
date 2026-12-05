@@ -1,7 +1,8 @@
-"""Exercise the actual deployed flow graph: only a human keypress unlocks audio."""
+"""Check the deployed Connect graph from answer through acknowledgement or snooze."""
 
 import json
 from pathlib import Path
+
 import pytest
 
 FLOW = (
@@ -9,67 +10,59 @@ FLOW = (
 )
 
 
-def execute_flow(digit=None, input_error=None):
+def flow_actions():
     flow = json.loads(FLOW.read_text())
-    actions = {a["Identifier"]: a for a in flow["Actions"]}
-    current = flow["StartAction"]
-    audio, callbacks = [], []
-    for _ in range(12):
-        a = actions[current]
-        p, transitions = a["Parameters"], a["Transitions"]
-        if a["Type"] == "DisconnectParticipant":
-            return audio, callbacks
-        if a["Type"] == "GetParticipantInput":
-            # Even an instructional prompt can become a voicemail message.
-            assert not ({"Text", "PromptId", "Media"} & p.keys())
-            assert p.get("SSML") == '<speak><break time="100ms"/></speak>'
-            assert 1 <= int(p["InputTimeLimitSeconds"]) <= 10
-            condition = next(
-                (
-                    c
-                    for c in transitions.get("Conditions", [])
-                    if c["Condition"] == {"Operator": "Equals", "Operands": [digit]}
-                ),
-                None,
-            )
-            if digit is not None and not input_error and condition:
-                current = condition["NextAction"]
-            else:
-                error = input_error or (
-                    "InputTimeLimitExceeded" if digit is None else "NoMatchingCondition"
-                )
-                current = next(
-                    e["NextAction"]
-                    for e in transitions["Errors"]
-                    if e["ErrorType"] == error
-                )
-            continue
-        if a["Type"] == "MessageParticipant":
-            audio.append(p)
-        elif a["Type"] == "InvokeLambdaFunction":
-            callbacks.append(p["LambdaInvocationAttributes"]["outcome"])
-        else:
-            pytest.fail("Unexpected flow action: " + a["Type"])
-        current = transitions["NextAction"]
-    pytest.fail("Flow did not disconnect")
+    return flow["StartAction"], {a["Identifier"]: a for a in flow["Actions"]}
 
 
-@pytest.mark.parametrize("digit", [None, "0", "2", "*", "#"])
-def test_no_keypress_or_wrong_key_never_plays_voicemail(digit):
-    audio, callbacks = execute_flow(digit)
-    assert audio == []
-    assert callbacks == ["no_answer"]
+def test_recording_precedes_keypad_menu_without_requiring_input():
+    start, actions = flow_actions()
+    greeting = actions[start]
+    assert greeting["Type"] == "MessageParticipant"
+    recording = actions[greeting["Transitions"]["NextAction"]]
+    assert recording["Type"] == "MessageParticipant"
+    assert recording["Parameters"]["Media"]["Uri"] == "$.Attributes.audio_uri"
+    assert (
+        actions[recording["Transitions"]["NextAction"]]["Type"] == "GetParticipantInput"
+    )
+    assert recording["Transitions"]["Errors"][0]["NextAction"] == "failed"
 
 
 @pytest.mark.parametrize(
-    "error", ["InputTimeLimitExceeded", "NoMatchingError", "NoMatchingCondition"]
+    "digit,outcome",
+    [("1", "completed"), ("2", "snooze_15m"), ("3", "snooze_1h"), ("4", "snooze_4h")],
 )
-def test_input_errors_fail_closed_without_audio(error):
-    assert execute_flow("1", error) == ([], ["no_answer"])
+def test_menu_records_only_the_selected_outcome(digit, outcome):
+    _, actions = flow_actions()
+    menu = actions[actions["play"]["Transitions"]["NextAction"]]
+    prompt = menu["Parameters"]["Text"]
+    for choice in ["15 minutes", "1 hour", "4 hours"]:
+        assert choice in prompt
+    (target,) = [
+        c["NextAction"]
+        for c in menu["Transitions"]["Conditions"]
+        if c["Condition"] == {"Operator": "Equals", "Operands": [digit]}
+    ]
+    callback = actions[target]
+    assert callback["Parameters"]["LambdaInvocationAttributes"]["outcome"] == outcome
+    assert (
+        actions[callback["Transitions"]["NextAction"]]["Type"]
+        == "DisconnectParticipant"
+    )
 
 
-def test_press_one_plays_selected_recording_then_records_completion():
-    audio, callbacks = execute_flow("1")
-    assert len(audio) == 1
-    assert audio[0]["Media"]["Uri"] == "$.Attributes.audio_uri"
-    assert callbacks == ["completed"]
+def test_missing_or_invalid_menu_choice_does_not_acknowledge():
+    _, actions = flow_actions()
+    menu = actions[actions["play"]["Transitions"]["NextAction"]]
+    assert {e["ErrorType"] for e in menu["Transitions"]["Errors"]} == {
+        "InputTimeLimitExceeded",
+        "NoMatchingCondition",
+        "NoMatchingError",
+    }
+    for error in menu["Transitions"]["Errors"]:
+        assert (
+            actions[error["NextAction"]]["Parameters"]["LambdaInvocationAttributes"][
+                "outcome"
+            ]
+            == "no_answer"
+        )

@@ -13,13 +13,12 @@ credentials, deployment scripts, and isolated dev browser smoke tests.
 
 The owner confirmed hearing the complete prerecorded real-phone test on October
 22. AWS recorded completed playback on attempt one. This proves answered-call
-delivery under the original flow. The new silent keypad gate requires a fresh
-answered-call test and an unanswered-call test.
+delivery under the original flow. The owner also confirmed playback on December 5 with the October keypad gate.
+The requested December flow plays the recording first and offers a callback menu.
 
 Remaining acceptance and release work:
 
-- Verify that voicemail receives no audio, a human keypress unlocks playback,
-  and unanswered calls retry once. Test carrier filtering and Do Not Disturb. Listen to every clip; generation and format checks alone do
+- Verify the recording-first menu, acknowledgement, snooze choices, and missed-call backoff. Test carrier filtering and Do Not Disturb. Listen to every clip; generation and format checks alone do
   not establish intelligibility.
 - Capture three washer and three dryer cycles, freeze detector parameters, and
   validate independent captures. Validate the monitoring lease on the physical
@@ -42,9 +41,9 @@ monitoring and delivery failures visible. Replace Gotify as the primary alert.
 - Pre-generate ten short audio messages; reuse them without synthesis or an LLM
   request during calls. Goofy wording is welcome, but the meaning must stay clear.
 - Use one dedicated originating number for laundry and future personal projects.
-- Call at any hour. Retry once after a confirmed failed or unanswered call.
-- Never leave a voicemail message. Wait silently for the owner to press 1 before
-  playback; disconnect silently after eight seconds without valid input.
+- Call at any hour. Back off on missed calls and respect keypad snooze selections.
+- Play the message on answer, including voicemail. After playback offer acknowledgement
+  or a callback in 15 minutes, one hour, or four hours.
 - Keep automatic load detection with manual Start load and Cancel controls.
 - Favor reliable monitoring over battery savings.
 - Show operational failures in dashboards; do not add email or operational calls.
@@ -129,17 +128,13 @@ selection and separate validation.
 ### Calling policy and provisioning
 
 - Submit the first call within 30 seconds of confirmed completion when available.
-- Allow two attempts per completion: initial call plus one retry, two minutes
-  after a confirmed busy, unanswered, or retryable failed result.
-- Expire jobs 15 minutes after completion. Cancel pending attempts on resumed
-  motion or cancellation; do not retry a completed playback.
-- Use a stable Connect `ClientToken` per attempt. Transport retries reuse it;
-  a deliberate second call gets a new attempt ID and token.
-- Reconcile unknown outcomes; never convert missing events into a fresh call.
-- Require an explicit human keypress before any outbound audio. Do not rely on
-  probabilistic answering-machine detection. Missing/invalid input or an input
-  error disconnects silently and permits the same bounded retry as no-answer.
-  Show playback completion separately from merely answering the phone.
+- Accept fresh completions for 15 minutes. Bound reminders to 24 hours after submission.
+- Play the selected clip after a brief greeting. Press 1 for no callback, 2 for
+  15 minutes, 3 for one hour, or 4 for four hours. Keep the chosen clip on retries.
+- Back off unattended calls by 15 minutes, then one hour, then four hours.
+  Cancel on acknowledgement, resumed activity, pause, or cancellation.
+- Use a stable Connect client token per attempt and preserve project quotas.
+  Deduplicate provider events and allow late keypad callbacks to settle.
 
 Verify Connect-specific availability, quotas, destination permissions, and number
 inventory before provisioning. The earlier End User Messaging sandbox and $1 limit
@@ -153,8 +148,8 @@ switch. Budget warnings are not a guaranteed hard billing cutoff.
 
 Confirm the actual recipient securely during setup. Test answering, voicemail,
 no-answer, carrier spam filtering, and Do Not Disturb on the real phone. Add the
-originating number to contacts. Answer and press 1 within eight seconds to hear
-the recording. Confirm that unanswered calls play no prompts or messages.
+originating number to contacts. Verify the greeting, laundry recording, and every
+callback choice on the published flow.
 
 ## 2. Reliable detection and durable delivery
 
@@ -256,7 +251,7 @@ shared Tailscale/SNI infrastructure and other projects' resources.
 5. Promote an approved production release, observe complete loads, then retire Gotify.
 
 Automated tests must cover provider errors, restarts around submission, concurrent
-workers, stable idempotency, duplicate/out-of-order callbacks, one-retry limits,
+workers, stable idempotency, duplicate/out-of-order callbacks, missed-call backoff and snooze deadlines,
 expiry, cancellation, resumed motion, and unknown outcomes. Test cross-project
 authorization, arbitrary destination/asset rejection, shared rate limits, missing
 audio fallback, and consistent clip selection across retries.
@@ -270,8 +265,7 @@ including gentle washing, with no premature or missed completions. Target a
 decision within ten minutes of the observed final stop. Concurrent appliances are
 stack monitoring, not guaranteed individual-appliance completion.
 
-Verify real human-confirmed playback and silent voicemail handling, at most one
-unanswered-call retry,
+Verify the actual message-first call, acknowledgement, snoozes, missed-call limits,
 accurate failure displays, and rollback without historical notification replay.
 Test all ten recordings over the playback path without making ten unsolicited
 calls. Completion means real laundry produces an intelligible phone call—not

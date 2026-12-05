@@ -8,7 +8,7 @@ from decimal import Decimal
 import boto3
 from boto3.dynamodb.types import TypeSerializer
 from botocore.exceptions import ClientError
-from dispatcher import Dispatcher, TERMINAL
+from dispatcher import Dispatcher, SNOOZES, TERMINAL
 
 
 class DynamoStore:
@@ -210,7 +210,7 @@ def handler(event, context):
                     InitialContactId=detail["contactId"],
                 )["Attributes"]
                 outcome = (
-                    "unknown"
+                    "disconnected"
                     if contact.get("ConnectedToSystemTimestamp")
                     else "no_answer"
                 )
@@ -224,7 +224,7 @@ def handler(event, context):
                 raise ValueError("wrong instance")
             attrs = contact["Attributes"]
             kind = data["Parameters"]["outcome"]
-            if kind not in {"completed", "failed", "no_answer"}:
+            if kind not in {"completed", "failed", "no_answer", *SNOOZES}:
                 raise ValueError("invalid callback")
             d.outcome(attrs["job_id"], contact["ContactId"], kind)
             return {"ok": "true"}
@@ -261,6 +261,8 @@ def handler(event, context):
                 "job_id": job.get("id"),
                 "status": job["status"],
                 "attempt": int(job.get("attempt", 0)),
+                "expires_at": int(job["expires_at"]),
+                "next_at": int(job["next_at"]) if job["status"] == "queued" else None,
             },
         )
     except ValueError:

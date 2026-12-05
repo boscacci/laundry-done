@@ -51,20 +51,23 @@ simulation worker; changing the AWS enable flag does not itself connect dev to i
 ## Status and failure recovery
 
 The UI separates packet freshness, activity evidence, session status, and delivery
-outcomes. Queued jobs expire in 15 minutes. Start/Cancel/Pause/Resume controls are
-idempotent; manual Start does not fabricate eight minutes of activity evidence.
+outcomes. A new alert has 15 minutes to reach the dispatcher. After the first call,
+a reminder can run for up to 24 hours. Start, Cancel, Pause, and Resume are
+idempotent. Pause, cancellation, and new activity cancel outstanding reminders.
 
-An AWS timeout retries the same job and Connect client token. Unknown outcomes do
-not create a second attempt. Only confirmed no-answer/retryable failure may queue
-one second call after two minutes. Duplicate or late provider events must not
-regress a completed job. Playback requires pressing 1 within eight seconds after answering. Before that
-keypress, the call is silent: no instruction prompt, greeting, or laundry audio.
-Missing or invalid input and input errors disconnect silently and are handled as
-no-answer, with at most one retry. Never play a voicemail message.
+The caller says hello, plays the recording, then offers a keypad menu. Press 1
+to acknowledge with no callback, 2 for 15 minutes, 3 for one hour, or 4 for
+four hours. Delays start when the service receives the choice. The dispatcher
+checks due jobs every minute. Voicemail can record the greeting and message.
 
-The caller does not control whether a carrier creates an empty voicemail entry
-for a silent connection. It never sends audio without the keypress. Probabilistic
-answering-machine detection is not used as proof of a human answer.
+For unattended laundry calls, the intervals are 15 minutes, one hour, then four
+hours between subsequent calls. Selecting a snooze resets that progression.
+The original clip stays with the load. A test call can retry an unanswered
+attempt once after two minutes. Ten laundry attempts per UTC day and twenty
+across the service bound calling. A transport timeout uses the same attempt
+token. A confirmed disconnect allows two minutes for a late keypad callback
+before scheduling a missed-call reminder. A missing provider event alone cannot
+trigger another attempt.
 
 Inspect CloudWatch Lambda errors and job state independently when the local
 service is unavailable. The owner selected dashboard-only operational reporting;

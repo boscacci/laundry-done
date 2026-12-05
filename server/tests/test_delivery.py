@@ -243,3 +243,41 @@ def test_outbox_insert_failure_rolls_back_completion_event(tmp_path, monkeypatch
         done(client)
     with sqlite3.connect(path) as db:
         assert db.execute("select count(*) from events").fetchone()[0] == 0
+
+
+def test_accepted_reminder_keeps_four_hour_snooze_and_can_be_canceled(tmp_path):
+    path, client = setup(tmp_path)
+    done(client)
+    job = delivery.jobs(path)[0]
+    now = job["created_at"]
+    delivery.work_once(
+        path,
+        lambda _: {
+            "status": "accepted",
+            "job_id": "provider",
+            "expires_at": int(now + 86400),
+        },
+        now=now,
+    )
+    delivery.work_once(
+        path,
+        lambda _: pytest.fail("duplicate submit"),
+        now=now + 1800,
+        poll=lambda _: {
+            "status": "queued",
+            "job_id": "provider",
+            "next_at": int(now + 14400),
+        },
+    )
+    latest = delivery.jobs(path)[0]
+    assert latest["expires_at"] >= int(now + 86400)
+    assert latest["callback_at"] == int(now + 14400)
+    delivery.control(path, "cancel", "laundry-stack-1", "cancel-snooze", now=now + 1850)
+    canceled = []
+    delivery.work_once(
+        path,
+        lambda _: pytest.fail(),
+        now=now + 1851,
+        cancel=lambda j: canceled.append(j["id"]),
+    )
+    assert canceled == [job["id"]]

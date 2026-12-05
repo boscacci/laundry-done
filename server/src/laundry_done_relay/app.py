@@ -1364,7 +1364,7 @@ def _monitor_html() -> str:
         <p id="load-state" role="status">Loading monitoring status…</p>
         <p id="load-evidence" class="small"></p>
         <p id="voice-status" class="small"></p>
-        <p class="small" id="call-instructions">Answer and press 1 within eight seconds to hear your alert. Calls end silently without a keypress.</p>
+        <p class="small" id="call-instructions">After the laundry message, press 1 for no callback, 2 for 15 minutes, 3 for 1 hour, or 4 for 4 hours.</p>
         <div style="display:flex;flex-wrap:wrap;gap:8px">
           <button data-action="start">Start load</button>
           <button data-action="cancel" class="secondary">Cancel load</button>
@@ -1459,7 +1459,7 @@ def _monitor_html() -> str:
         const job = monitoringStatus.delivery[0];
         const worker = monitoringStatus.worker;
         const staleWorker = !worker || Date.now()/1000-worker.at > 75;
-        document.getElementById('voice-status').textContent = `${monitoringStatus.paused ? 'Calls paused. ' : ''}${monitoringStatus.backend === 'simulation' ? 'Development: simulated calls. ' : ''}${staleWorker ? 'Alert worker not checking in. ' : ''}${worker?.error ? `Worker error: ${worker.error}. ` : ''}${job ? `Latest alert: ${job.status}${job.error ? ' — '+job.error : ''}; clip ${job.message_key}.` : 'No phone alerts yet.'}`;
+        document.getElementById('voice-status').textContent = `${monitoringStatus.paused ? 'Calls paused. ' : ''}${monitoringStatus.backend === 'simulation' ? 'Development: simulated calls. ' : ''}${staleWorker ? 'Alert worker not checking in. ' : ''}${worker?.error ? `Worker error: ${worker.error}. ` : ''}${job ? `Latest alert: ${job.status}${job.error ? ' — '+job.error : ''}; clip ${job.message_key}.${job.callback_at ? ` Next call at ${new Date(job.callback_at * 1000).toLocaleTimeString()}.` : ''}` : 'No phone alerts yet.'}`;
         if (session?.status === 'monitoring' && document.getElementById('guess').textContent === 'Quiet / off') {
           document.getElementById('guess').textContent = 'Low vibration';
           document.getElementById('guess-detail').textContent = 'May be filling or paused; monitoring continues.';
@@ -1468,7 +1468,7 @@ def _monitor_html() -> str:
     }
     document.querySelectorAll('[data-action]').forEach(button => button.addEventListener('click', async () => {
       const action = button.dataset.action;
-      if (action === 'test' && !confirm('Place a test call now? Answer and press 1 within eight seconds to hear it. Without a keypress the call ends silently and may retry once.')) return;
+      if (action === 'test' && !confirm('Place a test call now? The recording plays on answer, including voicemail. Press 1 to finish or select a callback interval.')) return;
       button.disabled = true;
       try {
         const response = await fetch('/api/v1/control', {method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID()},body:JSON.stringify({action})});

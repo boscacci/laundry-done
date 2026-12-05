@@ -1,39 +1,18 @@
 {
   "Version": "2019-10-30",
-  "StartAction": "human",
+  "StartAction": "greet",
   "Actions": [
     {
-      "Identifier": "human",
-      "Type": "GetParticipantInput",
+      "Identifier": "greet",
+      "Type": "MessageParticipant",
       "Parameters": {
-        "StoreInput": "False",
-        "SSML": "<speak><break time=\"100ms\"/></speak>",
-        "InputTimeLimitSeconds": "8"
+        "Text": "Hello."
       },
       "Transitions": {
-        "NextAction": "unconfirmed",
-        "Conditions": [
-          {
-            "NextAction": "play",
-            "Condition": {
-              "Operator": "Equals",
-              "Operands": [
-                "1"
-              ]
-            }
-          }
-        ],
+        "NextAction": "play",
         "Errors": [
           {
-            "NextAction": "unconfirmed",
-            "ErrorType": "NoMatchingCondition"
-          },
-          {
-            "NextAction": "unconfirmed",
-            "ErrorType": "InputTimeLimitExceeded"
-          },
-          {
-            "NextAction": "unconfirmed",
+            "NextAction": "play",
             "ErrorType": "NoMatchingError"
           }
         ]
@@ -50,10 +29,74 @@
         }
       },
       "Transitions": {
-        "NextAction": "completed",
+        "NextAction": "menu",
         "Errors": [
           {
             "NextAction": "failed",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "menu",
+      "Type": "GetParticipantInput",
+      "Parameters": {
+        "StoreInput": "False",
+        "Text": "Press 1 to acknowledge with no callback. Press 2 to be called in 15 minutes, 3 for 1 hour, or 4 for 4 hours.",
+        "InputTimeLimitSeconds": "10"
+      },
+      "Transitions": {
+        "NextAction": "unconfirmed",
+        "Conditions": [
+          {
+            "NextAction": "completed",
+            "Condition": {
+              "Operator": "Equals",
+              "Operands": [
+                "1"
+              ]
+            }
+          },
+          {
+            "NextAction": "snooze_15m",
+            "Condition": {
+              "Operator": "Equals",
+              "Operands": [
+                "2"
+              ]
+            }
+          },
+          {
+            "NextAction": "snooze_1h",
+            "Condition": {
+              "Operator": "Equals",
+              "Operands": [
+                "3"
+              ]
+            }
+          },
+          {
+            "NextAction": "snooze_4h",
+            "Condition": {
+              "Operator": "Equals",
+              "Operands": [
+                "4"
+              ]
+            }
+          }
+        ],
+        "Errors": [
+          {
+            "NextAction": "unconfirmed",
+            "ErrorType": "NoMatchingCondition"
+          },
+          {
+            "NextAction": "unconfirmed",
+            "ErrorType": "InputTimeLimitExceeded"
+          },
+          {
+            "NextAction": "unconfirmed",
             "ErrorType": "NoMatchingError"
           }
         ]
@@ -116,6 +159,78 @@
         "InvocationType": "SYNCHRONOUS",
         "LambdaInvocationAttributes": {
           "outcome": "failed"
+        },
+        "ResponseValidation": {
+          "ResponseType": "STRING_MAP"
+        }
+      },
+      "Transitions": {
+        "NextAction": "hangup",
+        "Errors": [
+          {
+            "NextAction": "hangup",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "snooze_15m",
+      "Type": "InvokeLambdaFunction",
+      "Parameters": {
+        "LambdaFunctionARN": "${lambda_arn}",
+        "InvocationTimeLimitSeconds": "8",
+        "InvocationType": "SYNCHRONOUS",
+        "LambdaInvocationAttributes": {
+          "outcome": "snooze_15m"
+        },
+        "ResponseValidation": {
+          "ResponseType": "STRING_MAP"
+        }
+      },
+      "Transitions": {
+        "NextAction": "hangup",
+        "Errors": [
+          {
+            "NextAction": "hangup",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "snooze_1h",
+      "Type": "InvokeLambdaFunction",
+      "Parameters": {
+        "LambdaFunctionARN": "${lambda_arn}",
+        "InvocationTimeLimitSeconds": "8",
+        "InvocationType": "SYNCHRONOUS",
+        "LambdaInvocationAttributes": {
+          "outcome": "snooze_1h"
+        },
+        "ResponseValidation": {
+          "ResponseType": "STRING_MAP"
+        }
+      },
+      "Transitions": {
+        "NextAction": "hangup",
+        "Errors": [
+          {
+            "NextAction": "hangup",
+            "ErrorType": "NoMatchingError"
+          }
+        ]
+      }
+    },
+    {
+      "Identifier": "snooze_4h",
+      "Type": "InvokeLambdaFunction",
+      "Parameters": {
+        "LambdaFunctionARN": "${lambda_arn}",
+        "InvocationTimeLimitSeconds": "8",
+        "InvocationType": "SYNCHRONOUS",
+        "LambdaInvocationAttributes": {
+          "outcome": "snooze_4h"
         },
         "ResponseValidation": {
           "ResponseType": "STRING_MAP"

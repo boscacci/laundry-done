@@ -43,6 +43,11 @@ def init_db(path):
           key TEXT PRIMARY KEY, payload TEXT NOT NULL, response TEXT NOT NULL, created_at REAL NOT NULL);
         CREATE TABLE IF NOT EXISTS worker_health (id INTEGER PRIMARY KEY CHECK(id=1), at REAL NOT NULL, error TEXT);
         """)
+        db.execute("BEGIN IMMEDIATE")
+        if "callback_at" not in {
+            c["name"] for c in db.execute("PRAGMA table_info(notification_jobs)")
+        }:
+            db.execute("ALTER TABLE notification_jobs ADD COLUMN callback_at INTEGER")
 
 
 def enqueue(db, *, episode_id, device_id, now=None, test=False):
@@ -133,7 +138,7 @@ def observe(path, raw, active, now=None):
         # classification and still requires eight minutes before completion.
         if active:
             db.execute(
-                "UPDATE notification_jobs SET status='canceled' WHERE device_id=? AND status IN ('queued','accepted','ringing','unknown')",
+                "UPDATE notification_jobs SET status='canceled',next_at=0,callback_at=NULL WHERE device_id=? AND status IN ('queued','accepted','ringing','unknown')",
                 (raw["device_id"],),
             )
             if current is None:
@@ -166,7 +171,7 @@ def control(path, action, device_id, key, now=None):
             )
             if action == "pause":
                 db.execute(
-                    "UPDATE notification_jobs SET status='canceled' WHERE status IN ('queued','accepted','ringing','unknown')"
+                    "UPDATE notification_jobs SET status='canceled',next_at=0,callback_at=NULL WHERE status IN ('queued','accepted','ringing','unknown')"
                 )
         if action == "start":
             db.execute(
@@ -186,7 +191,7 @@ def control(path, action, device_id, key, now=None):
             )
         if action in {"cancel", "start"}:
             db.execute(
-                "UPDATE notification_jobs SET status='canceled' WHERE device_id=? AND status IN ('queued','accepted','ringing','unknown')",
+                "UPDATE notification_jobs SET status='canceled',next_at=0,callback_at=NULL WHERE device_id=? AND status IN ('queued','accepted','ringing','unknown')",
                 (device_id,),
             )
         if action == "test":
@@ -267,8 +272,19 @@ def work_once(path, submit, now=None, poll=None, cancel=None):
             # User cancellation racing a provider request wins locally. Next
             # iteration forwards cancellation using the same deterministic job ID.
             db.execute(
-                "UPDATE notification_jobs SET status=CASE WHEN status IN ('canceled','expired') THEN status ELSE ? END, provider_id=?,error=NULL,next_at=?,lease_until=0 WHERE id=?",
-                (result["status"], result.get("job_id", job["id"]), next_at, job["id"]),
+                """UPDATE notification_jobs SET
+                   status=CASE WHEN status IN ('canceled','expired') THEN status ELSE ? END,
+                   provider_id=?,error=NULL,next_at=?,lease_until=0,
+                   expires_at=MAX(expires_at,?), callback_at=CASE WHEN status IN ('canceled','expired') THEN NULL ELSE ? END
+                   WHERE id=?""",
+                (
+                    result["status"],
+                    result.get("job_id", job["id"]),
+                    next_at,
+                    result.get("expires_at", job["expires_at"]),
+                    result.get("next_at"),
+                    job["id"],
+                ),
             )
             db.execute("INSERT OR REPLACE INTO worker_health VALUES (1,?,NULL)", (now,))
     except Exception as exc:
