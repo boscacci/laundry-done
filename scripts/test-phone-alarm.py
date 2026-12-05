@@ -38,18 +38,24 @@ def main():
             }
         ],
     )
-    deadline = time.monotonic() + 360
+    deadline = time.monotonic() + 180
     seen = False
     while time.monotonic() < deadline:
         alarm = cloudwatch.describe_alarms(AlarmNames=[ALARM])["MetricAlarms"][0]
         if alarm["StateValue"] == "ALARM" and not seen:
             print("Dev failure alarm entered ALARM", flush=True)
             seen = True
+            # CloudWatch can retain sparse datapoints for several more periods.
+            deadline = time.monotonic() + 600
         if seen and alarm["StateValue"] == "OK":
             print("Dev failure alarm recovered", flush=True)
             return
         time.sleep(10)
-    raise SystemExit("Dev failure alarm did not complete its alarm/recovery cycle")
+    raise SystemExit(
+        "Dev failure alarm did not recover"
+        if seen
+        else "Dev failure alarm did not signal within three minutes"
+    )
 
 
 if __name__ == "__main__":
